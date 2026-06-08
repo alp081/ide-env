@@ -1,0 +1,20 @@
+# Nix build output symlinks
+result
+result-*
+
+# VSCode workspace state created by the standalone wrapper
+examples/.vscode/
+
+# Rust build artifacts (Cargo.lock is checked in — the example is a binary)
+examples/rust/target/
+
+# Typst rendered PDFs (regenerated from doc.typ)
+examples/typst/*.pdf
+
+# Ansible runtime cache
+.ansible/
+
+# Editor swap / temp files
+*.swp
+*.swo
+*~
