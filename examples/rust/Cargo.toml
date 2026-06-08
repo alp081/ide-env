@@ -1,0 +1,18 @@
+[package]
+name = "ide-env-rust-example"
+version = "0.0.1"
+edition = "2021"
+description = "Minimal Cargo project so rust-analyzer + clippy + codelldb activate."
+
+[[bin]]
+name = "ide-env-rust-example"
+path = "src/main.rs"
+
+[dependencies]
+# No deps on purpose — keep the closure tiny so first `cargo check` is fast.
+
+# Enable pedantic lints so `cargo clippy` (default invocation) actually
+# surfaces the `cloned_instead_of_copied` warning the example was built
+# around. Without this, the chain in `sum_of_doubles` is silently clean.
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }

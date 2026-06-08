@@ -1,0 +1,17 @@
+[project]
+name = "ide-env-python-example"
+version = "0.0.1"
+description = "Minimal pyproject.toml so basedpyright and ruff find a project root."
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+# Enable pyflakes + pycodestyle + isort + pep8-naming + bugbear.
+select = ["E", "F", "I", "N", "B", "UP"]
+
+[tool.basedpyright]
+typeCheckingMode = "basic"

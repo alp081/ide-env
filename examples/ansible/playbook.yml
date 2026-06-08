@@ -1,0 +1,44 @@
+---
+# Open in any editor with ansible-language-server. Tests:
+#   - LSP: module hover (e.g. ansible.builtin.file → shows `path:`, `state:`,
+#     `mode:` parameters with their types), task name completion
+#   - ansible-lint: flags missing names, no-handler issues, etc.
+#   - python3 on PATH: ansible-playbook needs it for `connection: local`,
+#     so running this exercises the `home/languages/python.nix` addition.
+#
+# Run it (no root needed, all local):
+#   ansible-playbook playbook.yml
+
+- name: Smoke-test the ide-env Ansible setup
+  hosts: local
+  gather_facts: false
+
+  vars:
+    target_dir: "{{ ansible_user_dir }}/.cache/ide-env-ansible-example"
+
+  tasks:
+    - name: Make sure a scratch dir exists
+      ansible.builtin.file:
+        path: "{{ target_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: Drop a marker file with the current date
+      ansible.builtin.copy:
+        dest: "{{ target_dir }}/last-run.txt"
+        content: "Last ran at {{ ansible_date_time.iso8601 | default('unknown') }}\n"
+        mode: "0644"
+
+    - name: Read it back
+      ansible.builtin.command: cat "{{ target_dir }}/last-run.txt"
+      register: marker_contents
+      changed_when: false
+
+    - name: Print what we got
+      ansible.builtin.debug:
+        msg: "{{ marker_contents.stdout }}"
+
+    # ansible-lint should flag this task — `name:` is required by the
+    # `name[missing]` rule (default profile). Left here intentionally.
+    - ansible.builtin.debug:
+        msg: "no name on purpose, so the linter has something to say"

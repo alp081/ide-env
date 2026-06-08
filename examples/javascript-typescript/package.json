@@ -1,0 +1,15 @@
+{
+  "name": "ide-env-ts-example",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Minimal TS project so vtsls + biome + eslint + tailwindcss-language-server activate.",
+  "type": "module",
+  "scripts": {
+    "check": "tsc --noEmit",
+    "format": "biome format --write .",
+    "lint": "biome lint ."
+  },
+  "devDependencies": {
+    "typescript": "^5.5.0"
+  }
+}
