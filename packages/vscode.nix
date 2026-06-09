@@ -1,9 +1,14 @@
-# Standalone VSCode wrapper with the dev-env extension set baked in.
+# Standalone VSCode wrapper with the dev-env extension set + settings baked in.
 #
-# Settings are NOT baked: `vscode-with-extensions` produces a binary that
-# uses your existing `~/.config/Code/User/settings.json`. If you want the
-# dev-env's settings as a starting point, copy from `home/shared/vscode-settings.nix`
-# (or use the home-manager path instead — see flake.nix#homeConfigurations).
+# Settings are seeded into an isolated --user-data-dir at first launch:
+# $XDG_CONFIG_HOME/ide-env-vscode/. This pins each LSP (rust-analyzer, nixd,
+# tinymist, terraform-ls, ansible-language-server, basedpyright) to its
+# Nix-store binary so the standalone works out of the box, without touching
+# the user's regular ~/.config/Code/.
+#
+# The settings file is seeded only if absent, so user tweaks persist across
+# launches. Delete $XDG_CONFIG_HOME/ide-env-vscode/User/settings.json to
+# re-seed.
 #
 # The shell wrapper adds the language toolchains to PATH so that LSPs spawned
 # from inside VSCode can find their subprocess tools (rust-analyzer needs
@@ -14,10 +19,15 @@
 { pkgs }:
 let
   parts = import ../home/editors/vscode-parts.nix { inherit pkgs; };
+  shared = import ../home/shared/vscode-settings.nix { inherit pkgs; };
   vscodeWithExts = pkgs.vscode-with-extensions.override {
     vscode = pkgs.vscode;
     vscodeExtensions = parts.extensions;
   };
+  settingsJson = pkgs.writeText "ide-env-vscode-settings.json"
+    (builtins.toJSON shared.userSettings);
+  keybindingsJson = pkgs.writeText "ide-env-vscode-keybindings.json"
+    (builtins.toJSON shared.keybindings);
 in
 pkgs.writeShellApplication {
   name = "code";
@@ -30,10 +40,9 @@ pkgs.writeShellApplication {
     zathura                          # PDF viewer (auto-reloads on file change)
     python3                          # ansible-language-server / basedpyright
     dejavu_fonts                     # default font in examples/typst/doc.typ
-    # LSP binaries themselves. The standalone uses the *user's* regular
-    # ~/.config/Code/User/settings.json (we don't bake settings here), so
-    # extensions look for their server binaries on PATH. Without these,
-    # `rust-analyzer not found`, `nixd not found`, etc.
+    # LSP binaries themselves. The seeded settings.json points each extension
+    # at its Nix-store path explicitly, but we keep these on PATH so a user
+    # who wipes settings.json still has working `rust-analyzer`, `nixd`, etc.
     rust-analyzer
     nixd
     alejandra
@@ -50,6 +59,19 @@ pkgs.writeShellApplication {
     biome
   ];
   text = ''
+    # Isolated user-data dir so the dev-env's config never touches the
+    # apprentice's normal VSCode profile.
+    DATA_DIR="''${XDG_CONFIG_HOME:-$HOME/.config}/ide-env-vscode"
+    mkdir -p "$DATA_DIR/User"
+
+    # Seed settings (don't overwrite — user tweaks persist across launches).
+    if [ ! -e "$DATA_DIR/User/settings.json" ]; then
+      install -m 0644 ${settingsJson} "$DATA_DIR/User/settings.json"
+    fi
+    if [ ! -e "$DATA_DIR/User/keybindings.json" ]; then
+      install -m 0644 ${keybindingsJson} "$DATA_DIR/User/keybindings.json"
+    fi
+
     # tinymist (typst LSP) uses fontconfig to find fonts. On NixOS the
     # system fontconfig already covers DejaVu Sans; elsewhere we hand
     # tinymist an explicit search path so the typst preview pane isn't
@@ -57,10 +79,10 @@ pkgs.writeShellApplication {
     # Only prepend; using `:''${X:-}` leaves a trailing colon when X is unset,
     # which tinymist's clap parser rejects with `--font-path requires a value`.
     export TYPST_FONT_PATHS="${pkgs.dejavu_fonts}/share/fonts''${TYPST_FONT_PATHS:+:}''${TYPST_FONT_PATHS:-}"
-    exec code "$@"
+    exec code --user-data-dir="$DATA_DIR" "$@"
   '';
   meta = {
-    description = "VSCode pre-baked with the ide-env extension set + toolchains";
+    description = "VSCode pre-baked with the ide-env extension set + settings + toolchains";
     mainProgram = "code";
   };
 }
