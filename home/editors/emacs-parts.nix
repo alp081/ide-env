@@ -217,6 +217,13 @@ in
     ;; nixd handles type / eval diagnostics. statix and deadnix are CLI
     ;; tools with no LSP mode of their own, so we wrap them as flycheck
     ;; checkers — their findings show as squiggles in the buffer.
+    ;;
+    ;; flycheck has to be loaded eagerly. Otherwise everything below sits
+    ;; inside `with-eval-after-load` and never executes, because nothing
+    ;; else in the config triggers flycheck to load (the would-be triggers
+    ;; — `(flycheck-mode 1)` calls — only exist inside the hooks we're
+    ;; about to add, which themselves only get added once flycheck loads).
+    (require 'flycheck)
     (with-eval-after-load 'flycheck
       (flycheck-define-checker nix-statix
         "Nix anti-pattern linter."
@@ -295,7 +302,87 @@ in
                   (flycheck-mode 1)
                   (flycheck-select-checker 'terraform-tflint-ide-env)))
 
+      ;; JS/TS lint diagnostics — surfaces biome's noUnusedVariables and
+      ;; friends in the buffer, parity with Helix's biome LSP and Neovim's
+      ;; nvim-lint biomejs. eglot/vtsls handles the TypeScript service
+      ;; diagnostics through flymake; this runs alongside on the lint axis.
+      ;;
+      ;; Strategy: prefer biome when biome.json is in the project tree
+      ;; (covers our examples + biome-first projects), fall back to eslint
+      ;; when an .eslintrc.* exists (covers real-world legacy projects).
+      ;; source-inplace keeps biome's config-discovery anchored to the
+      ;; project root.
+      ;; Like :predicate above, :error-parser also has to be a named
+      ;; function — anonymous lambdas don't survive flycheck-define-checker's
+      ;; macro expansion in this build, the parser silently returns nil,
+      ;; and flycheck reports 0 diagnostics even when biome found some.
+      (defun ide-env--biome-parse (output checker buffer)
+        ;; flycheck merges stdout and stderr into `output`. biome 2.x prints
+        ;; "The --json option is unstable/experimental ..." to stderr, which
+        ;; lands before the JSON and breaks `json-parse-string`. Strip
+        ;; everything up to the first `{` to isolate the JSON document.
+        (when (and output (string-match "{" output))
+          (condition-case _
+              (let* ((output (substring output (match-beginning 0)))
+                     (data (json-parse-string output
+                                              :object-type 'alist
+                                              :array-type 'list))
+                     (diagnostics (alist-get 'diagnostics data)))
+                (mapcar
+                 (lambda (d)
+                   (let* ((loc (alist-get 'location d))
+                          (start (alist-get 'start loc)))
+                     (flycheck-error-new-at
+                      (or (alist-get 'line start) 1)
+                      (or (alist-get 'column start) 1)
+                      (pcase (alist-get 'severity d)
+                        ("error" 'error)
+                        ("warning" 'warning)
+                        (_ 'info))
+                      (alist-get 'message d)
+                      :checker checker
+                      :buffer buffer
+                      :filename (buffer-file-name buffer))))
+                 diagnostics))
+            (json-parse-error nil))))
+      (flycheck-define-checker javascript-biome-ide-env
+        "JS/TS lint via biome --reporter=json.
+Uses source-original (the on-disk file) rather than source-inplace —
+biome reports the same diagnostics either way, but source-original
+avoids any temp-file edge cases."
+        :command ("${pkgs.biome}/bin/biome" "lint" "--reporter=json"
+                  source-original)
+        :error-parser ide-env--biome-parse
+        :modes (typescript-ts-mode tsx-ts-mode js-ts-mode))
+      (add-to-list 'flycheck-checkers 'javascript-biome-ide-env)
+      (setq-default flycheck-javascript-eslint-executable
+                    "${pkgs.eslint}/bin/eslint")
+      (dolist (hook '(typescript-ts-mode-hook
+                      tsx-ts-mode-hook
+                      js-ts-mode-hook))
+        (add-hook hook
+                  (lambda ()
+                    (flycheck-mode 1)
+                    (cond
+                     ((locate-dominating-file default-directory "biome.json")
+                      (flycheck-select-checker 'javascript-biome-ide-env))
+                     ((or (locate-dominating-file default-directory ".eslintrc.json")
+                          (locate-dominating-file default-directory ".eslintrc.js")
+                          (locate-dominating-file default-directory ".eslintrc.cjs")
+                          (locate-dominating-file default-directory ".eslintrc")
+                          (locate-dominating-file default-directory "eslint.config.js")
+                          (locate-dominating-file default-directory "eslint.config.mjs"))
+                      (flycheck-select-checker 'javascript-eslint))))))
+
       ;; ansible-lint for Ansible YAML — parseable text format.
+      ;; flycheck-define-checker's macro wraps the :predicate argument
+      ;; with `#'` itself, so passing an inline `(lambda)` or `#'(lambda)`
+      ;; ends up with double-quoting and trips `functionp`. The reliable
+      ;; way is to define a named function and pass the bare symbol; the
+      ;; macro's `#'` wraps the symbol cleanly into `(function symbol)`.
+      (defun ide-env--ansible-project-p ()
+        (or (locate-dominating-file default-directory "ansible.cfg")
+            (locate-dominating-file default-directory "playbook.yml")))
       (flycheck-define-checker ansible-lint-ide-env
         "Ansible YAML linter via ansible-lint."
         :command ("${pkgs.ansible-lint}/bin/ansible-lint" "-q" "--offline"
@@ -303,10 +390,7 @@ in
         :error-patterns
         ((warning line-start (file-name) ":" line ":" (message) line-end))
         :modes (yaml-mode yaml-ts-mode)
-        :predicate
-        (lambda ()
-          (or (locate-dominating-file default-directory "ansible.cfg")
-              (locate-dominating-file default-directory "playbook.yml"))))
+        :predicate ide-env--ansible-project-p)
       (add-to-list 'flycheck-checkers 'ansible-lint-ide-env)
       (add-hook 'yaml-mode-hook
                 (lambda ()
