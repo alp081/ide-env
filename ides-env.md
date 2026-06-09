@@ -1,5 +1,5 @@
 ---
-title: Anatomie d'un IDE moderne
+title: L'IDE moderne
 description: Comprendre les composants d'un environnement de développement (LSP, tree-sitter, formatter, linter, DAP, build cache) à travers cinq éditeurs et six langages.
 tags: [tutorial, cours, devops, ide]
 ---
@@ -14,6 +14,21 @@ tags: [tutorial, cours, devops, ide]
 - ouvrir le même projet dans VSCode, Neovim, Helix, Zed et Emacs sans rien réinstaller, parce que les grands éditeurs modernes savent généralement parler LSP, et beaucoup savent aussi parler DAP, directement ou via extensions.
 
 On utilisera un flake Nix appelé `ide-env` comme cobaye : il installe les cinq éditeurs et toute la batterie d'outils en une seule commande. **Nix n'est pas le sujet du cours** — c'est juste de la colle pour qu'on puisse essayer les outils sans passer une journée à les installer un par un.
+
+---
+
+## Organisation du cours
+
+3 heures, en quatre temps :
+
+| Temps               | Durée  | Quoi                                                                 |
+|---------------------|--------|----------------------------------------------------------------------|
+| Cours      | 45 min | Sections 1 à 10 — la carte des composants                            |
+| Exercice en binôme  | 90 min | Exercice 4 — installer un éditeur, le brancher sur **votre vrai projet** |
+| Restitution         | 30 min | Chaque binôme raconte ce qu'il a essayé, modifié, cherché             |
+| Et après ?          | 15 min | Ce que cette carte change pour vous au-delà du cours                  |
+
+Apportez **un projet à vous** sur votre poste (TypeScript, Python, Rust, Nix… au choix). Pas besoin d'avoir Nix d'installé d'avance : on s'en occupe ensemble.
 
 ---
 
@@ -113,8 +128,9 @@ L'éditeur envoie « le fichier vient d'être ouvert », « la ligne 12 vient de
 > ****Note importante**** : un LSP est un processus à part. Quand il devient « bizarre » (complétions absentes, erreurs fantômes), votre premier réflexe n'est pas de redémarrer l'éditeur, c'est de **redémarrer le serveur**.
 
 ```bash
-# Dans Neovim avec nvim-lspconfig
-:LspRestart
+# Dans Neovim 0.11+ (LSP natif — c'est ce qu'utilise ce flake)
+:lua for _,c in ipairs(vim.lsp.get_clients({bufnr=0})) do vim.lsp.stop_client(c.id) end
+:e                                  # recharge le buffer pour réattacher le LSP
 
 # Dans Emacs (eglot)
 M-x eglot-shutdown
@@ -128,7 +144,7 @@ F1 → "<langage>: Restart Server"   # cible le bon serveur sans recharger tout 
 # Fallback gros marteau : "Developer: Reload Window"
 ```
 
-En Neovim pur, `:LspRestart` n'est pas une commande core : elle vient de `nvim-lspconfig`, que le flake installe. Sans ce plugin, on redémarre plutôt les clients avec les API Lua `vim.lsp.stop_client()` puis `vim.lsp.start()`.
+Côté Neovim : les commandes `:LspRestart` et `:LspInfo` héritées de `nvim-lspconfig` ont été retirées dans les versions récentes du plugin (Neovim 0.11+ pousse l'API native). Si vous tombez sur un tutoriel qui les utilise, traduisez vers `vim.lsp.stop_client()` / `vim.lsp.get_clients()` / `:checkhealth vim.lsp`.
 
 Si le serveur n'arrive même pas à démarrer :
 
@@ -139,6 +155,9 @@ rust-analyzer --version    # Est-il du bon âge pour votre projet ?
 
 Et un grand classique : **ouvrez le fichier depuis la racine du projet**, pas depuis un sous-dossier perdu. Les LSP cherchent un marqueur (`Cargo.toml`, `package.json`, `flake.nix`, `.git/`) pour savoir où commence votre projet.
 
+> [!todo] Exercice rapide
+> Ouvrez un fichier Rust dans votre éditeur. Dans un autre terminal : `ps aux | grep rust-analyzer`. Combien de processus voyez-vous ? Ouvrez le **même** fichier dans un deuxième éditeur en parallèle — le compte change-t-il ? Que ça vous apprend sur « qui parle à qui » ?
+
 ---
 
 ## 2. Tree-sitter
@@ -147,7 +166,9 @@ Et un grand classique : **ouvrez le fichier depuis la racine du projet**, pas de
 
 Comment colorer un fichier en bleu/vert/jaune ? Pendant des décennies, les éditeurs utilisaient des **regex** : « tout ce qui matche `\bfunction\b` est un mot-clé ». Ça marche pour les cas simples, ça casse dès qu'on a une chaîne de caractères qui contient le mot `function`, des macros, du JSX, ou n'importe quelle construction un peu vivante.
 
-Tree-sitter est un **parseur incrémental** : il construit l'arbre syntaxique complet de votre fichier très rapidement, et le met à jour à chaque frappe **sans tout reparser**. L'éditeur n'a plus à deviner ce qu'est un mot-clé : il lui demande à l'arbre.
+Tree-sitter, voyez-le comme **le squelette de votre fichier** : il dit où commence et où finit chaque fonction, chaque bloc, chaque chaîne. L'éditeur arrête de deviner ce qu'est un mot-clé ; il le demande à l'arbre.
+
+Côté technique : c'est un **parseur incrémental** qui construit l'arbre syntaxique complet de votre fichier très rapidement, et le met à jour à chaque frappe **sans tout reparser**. L'éditeur n'a plus à deviner ce qu'est un mot-clé : il le demande à l'arbre.
 
 ```
 function greet(name) {
@@ -197,7 +218,7 @@ L'éditeur peut alors : colorer chaque type de nœud, sélectionner « la foncti
 
 ### Définition stricte
 
-Un formatter **réarrange votre code sans changer son sens**. Il n'ajoute pas de logique, ne renomme pas de variables, ne corrige pas de bugs. Il prend du code valide et le ressort avec une mise en forme cohérente : indentation, sauts de ligne, espaces, alignement.
+Un formatter, c'est **le repassage de votre code** : il ne coud pas, ne change pas la coupe, il aplatit les plis. Plus précisément : il **réarrange votre code sans changer son sens**. Il n'ajoute pas de logique, ne renomme pas de variables, ne corrige pas de bugs. Il prend du code valide et le ressort avec une mise en forme cohérente : indentation, sauts de ligne, espaces, alignement.
 
 ```typescript
 // Avant
@@ -209,7 +230,8 @@ const x = { a: 1, b: 2 };
 
 | Langage    | Formatter                  | Note                                              |
 |------------|----------------------------|---------------------------------------------------|
-| JS / TS    | `biome`                    | Toolchain web rapide écrite en Rust ; formatter/linter pouvant remplacer Prettier/ESLint dans certains projets |
+| JS / TS    | `prettier`                 | Le grand classique de l'écosystème JS. Probablement celui que vous croiserez le plus en projet existant |
+| JS / TS    | `biome`                    | Concurrent récent, écrit en Rust : formatter + linter en un seul outil. Tend à remplacer Prettier+ESLint dans les projets neufs. Installé en parallèle de Prettier |
 | Rust       | `rustfmt`                  | Inclus dans la toolchain Rust officielle          |
 | Nix        | `alejandra`                | Opinionné, déterministe                           |
 | Typst      | `typstyle`                 | Formatter populaire, rapide et opinionné pour Typst |
@@ -236,7 +258,7 @@ auto-format = true
 format_on_save = { timeout_ms = 2000, lsp_format = "fallback" }
 ```
 
-> ****Note importante**** : la version du formatter doit être **figée dans le projet**, pas dans votre éditeur perso. Si vous avez `biome 1.9` et votre collègue `biome 1.10`, chacun sauve un fichier différemment et le diff devient illisible. Quand on a un flake, c'est résolu : tout le monde utilise la même version, point.
+> ****Note importante**** : la version du formatter doit être **figée dans le projet**, pas dans votre éditeur perso. Si vous avez `biome 2.4` et votre collègue `biome 2.5`, chacun sauve un fichier différemment et le diff devient illisible. Quand on a un flake, c'est résolu : tout le monde utilise la même version, point.
 
 ### Différence avec un linter
 
@@ -274,13 +296,15 @@ flowchart LR
 
 Tree-sitter peut expliquer une coloration ou un pliage cassé, mais pas, en général, un diagnostic de type « variable inconnue », « type invalide » ou « lint interdit ».
 
-Savoir d'où vient le message vous fait gagner des heures. Dans VSCode, passez la souris sur le squiggle : l'origine est indiquée entre crochets (`[ts]`, `[eslint]`, `[rust-analyzer]`).
+Savoir d'où vient le message vous fait gagner des heures. Dans VSCode, passez la souris sur le squiggle : l'origine est indiquée entre crochets (`[ts]`, `[eslint]`, `[rust-analyzer]`). Dans **Neovim**, placez le curseur sur la ligne fautive et tapez `<C-w>d` (Ctrl+W puis d) — une fenêtre flottante affiche le message complet, lint inclus (`clippy::cloned_instead_of_copied`, etc.). `:Telescope diagnostics` liste tous les diagnostics du projet, et `gra` (code actions) propose la correction automatique quand le linter en a une.
 
 ---
 
 ## 5. Le protocole DAP — pour le debugger
 
-DAP = **Debug Adapter Protocol**. Même idée que LSP, appliquée au debug : un seul adaptateur par langage, parlé par tous les éditeurs.
+DAP = **Debug Adapter Protocol**. Voyez-le comme **la télécommande de votre programme en cours d'exécution** : pause à la ligne 42, lecture des variables, reprise. Sans DAP, on parsème le code de `print()` en espérant tomber sur le coupable.
+
+Même idée que LSP, appliquée au debug : un seul adaptateur par langage, parlé par tous les éditeurs.
 
 ```mermaid
 sequenceDiagram
@@ -415,38 +439,15 @@ Cas typique : vous écrivez un cours en `.typ`, vous compilez, vous voulez voir 
 
 ---
 
-## 10. La colle : Nix
+## 10. La colle : l'installation
 
 Maintenant qu'on sait *quoi* installer (un LSP par langage, un formatter par langage, un linter par langage, deux DAP, tree-sitter, sccache, mold, ripgrep…), reste le **comment**.
 
-Approche manuelle : suivre les instructions de chaque outil, espérer qu'elles soient à jour, vérifier les versions, recommencer sur la machine suivante.
+**Approche manuelle** : suivre les instructions de chaque outil, vérifier les versions, recommencer sur la machine suivante. Faisable, mais dès qu'une version change entre deux postes, vos diagnostics et vos diffs commencent à diverger. Ce qui marche chez vous casse chez votre collègue — l'éternel « pourtant ça marche sur ma machine ».
 
-Approche déclarative avec **Nix Home Manager** : on liste ce qu'on veut dans un fichier, on tape une commande, et les binaires sont exposés dans le profil utilisateur et ajoutés au `PATH`. Selon la version de Nix et la configuration, `~/.nix-profile` peut être un lien vers un profil stocké ailleurs. Sur une autre machine, même fichier, même commande, même résultat.
+**Approche déclarative** : on décrit l'environnement dans un fichier versionné avec le projet, et un outil de provisioning monte le tout à partir de cette description. Plusieurs familles d'outils tournent autour de cette idée — containers de dev, gestionnaires de paquets verrouillés, descripteurs d'environnement complets… Le principe est toujours le même : versionner l'environnement **comme on versionne le code**, pour que tout le monde travaille avec exactement la même version de chaque outil.
 
-Le projet `ide-env` fait exactement ça pour les outils de ce cours :
-
-```bash
-# Sur n'importe quel poste Linux, en une commande :
-home-manager switch \
-  --flake github:USER/ide-env#generic \
-  --impure
-```
-
-Ce que ça fait derrière :
-
-```mermaid
-flowchart LR
-    F["flake.nix"] --> Editors["installs:<br/>code, nvim, hx,<br/>zed, emacs"]
-    F --> LSPs["installs:<br/>vtsls, rust-analyzer,<br/>tinymist, nixd,<br/>terraform-ls, tofu-ls"]
-    F --> Fmts["installs:<br/>biome, rustfmt,<br/>alejandra, typstyle"]
-    F --> Linters["installs:<br/>eslint, clippy,<br/>statix, tflint"]
-    F --> Cache["installs:<br/>sccache + mold"]
-    F --> Configs["écrit:<br/>~/.config/Code/<br/>~/.config/helix/<br/>~/.config/nvim/"]
-```
-
-Chaque éditeur est livré **avec ses LSP déjà câblés sur le bon binaire**. Aucun téléchargement depuis l'UI, aucune dérive entre machines.
-
-> Le rôle de Nix s'arrête là pour ce cours. Si vous voulez comprendre comment Nix marche en interne (le store, les dérivations, les overlays), c'est un sujet à part entière. Pour aujourd'hui, voyez-le comme un installeur ultra-fiable.
+Pour ce cours, vous n'aurez ni à choisir ni à installer vous-même. L'**Exercice 4** vous fait essayer une approche déjà câblée : une seule commande, et l'éditeur démarre avec tous les outils de ce cours déjà branchés et configurés sur le bon binaire.
 
 ---
 
@@ -464,7 +465,7 @@ Chaque éditeur est livré **avec ses LSP déjà câblés sur le bon binaire**. 
 - [ ] Taper du Rust valide mais mal stylé (ex: `let x = vec![1,2,3].iter().clone().collect();`). Qui signale ? Le LSP, clippy, ou rustfmt ?
 - [ ] Sauvegarder. Le fichier change-t-il ? Qui fait quoi ?
 
-**Ressources** : la fenêtre « Output » de VSCode (`Ctrl+Shift+U`) permet de filtrer par serveur — vous y voyez littéralement ce que `rust-analyzer` répond à chaque requête.
+**Ressources** : dans VSCode, ouvrez la fenêtre « Output » via *View → Output* (ou `Ctrl+Shift+P` → « View: Toggle Output »). Le menu déroulant en haut à droite de ce panneau liste chaque serveur ; choisissez « Rust Analyzer Language Server » et vous voyez littéralement ce qu'il répond à chaque requête.
 
 ---
 
@@ -479,8 +480,8 @@ Chaque éditeur est livré **avec ses LSP déjà câblés sur le bon binaire**. 
   which rust-analyzer
   ```
 - [ ] Ouvrir un fichier `.rs` dans **Helix**. Vérifier que `:lsp-workspace-command` répond.
-- [ ] Quitter, ouvrir le même fichier dans **Neovim**. Vérifier qu'`:LspInfo` (ou `:checkhealth lsp`) montre la même version de `rust-analyzer`.
-- [ ] Quitter, ouvrir dans **Emacs** avec eglot. Comparer.
+- [ ] Quitter, ouvrir le même fichier dans **Neovim**. Vérifier que `:checkhealth vim.lsp` (ou `:lua =vim.lsp.get_clients({ bufnr = 0 })`) montre `rust-analyzer` attaché. La version du binaire se confirme dans un shell avec `rust-analyzer --version`.
+- [ ] Quitter, ouvrir le même fichier dans **Emacs**. `rust-ts-mode` lance eglot automatiquement (hook `eglot-ensure`) — la mode-line affiche alors `[eglot:rust-analyzer]`. Pour voir le trafic JSON-RPC en direct : `M-x eglot-events-buffer`. Pour récupérer le chemin du binaire : `M-: (eglot-current-server) RET`.
 - [ ] Conclusion : trois éditeurs, un même binaire serveur réutilisable par plusieurs éditeurs. Chaque éditeur lance généralement son propre processus.
 
 **Indice** : si un éditeur dit « no language server », c'est qu'il ne sait pas où chercher. Chaque éditeur a sa façon de configurer le chemin (eglot l'auto-détecte, helix le lit dans `languages.toml`, neovim dans `vim.lsp.config`).
@@ -493,11 +494,58 @@ Chaque éditeur est livré **avec ses LSP déjà câblés sur le bon binaire**. 
 
 **Étapes** :
 
-- [ ] Passer la souris sur le squiggle. Quel est le préfixe entre crochets (`[clippy]`, `[rust-analyzer]`, `[rustc]`) ?
+- [ ] Faire afficher le diagnostic complet : souris sur le squiggle (VSCode), `<C-w>d` (Neovim), regard sur la barre de statut (Helix), pop-up eldoc (Emacs). Quel est le préfixe entre crochets (`[clippy]`, `[rust-analyzer]`, `[rustc]`) ?
 - [ ] Si c'est `clippy` : ouvrir `cargo clippy` en ligne de commande, reproduire. Lire la doc du lint (`https://rust-lang.github.io/rust-clippy/master/`).
 - [ ] Si c'est `rust-analyzer` : c'est une erreur de typage ou de résolution. Recompiler avec `cargo check` ; si le terminal montre la même chose, c'est un vrai bug du code.
 - [ ] Si c'est `rustc` : idem, c'est une vraie erreur de compilation.
 - [ ] Si c'est mystérieux : redémarrer le LSP. Si l'erreur disparaît, c'était de la cache LSP périmée.
+
+---
+
+## Exercice 4 — Testez par vous même (en binôme, 90 min)
+
+Les trois exercices précédents étaient analytiques. Celui-ci est *vous, votre éditeur, votre projet réel*.
+
+**Description** : choisir un éditeur, le lancer en une commande depuis le flake, et l'exercer sur **un projet que vous connaissez déjà** — pas un exemple jouet. Tâtonnez, modifiez la config, cassez si vous voulez. À la restitution, vous raconterez ce que vous avez fait.
+
+**Outils nécessaires** : `nix` avec flakes activés, un projet à vous sous la main (TypeScript, Python, Rust, Nix… peu importe).
+
+**Étapes** :
+
+- [ ] En binôme, choisissez UN éditeur parmi les cinq (`vscode`, `neovim`, `helix`, `zed`, `emacs`). Si vous l'utilisez déjà au travail, prenez-en un autre — l'idée est d'élargir votre carte, pas de confirmer ce que vous connaissez.
+- [ ] Lancez-le depuis la racine de votre projet :
+  ```bash
+  # Le plus simple : l'éditeur seul, en direct depuis GitHub.
+  nix run github:alp081/ide-env#<editor> .
+
+  # Variante : un shell toolchain (cargo, rg, ruff, terraform…) sur le PATH,
+  # puis l'éditeur lancé depuis ce shell — utile si vous allez aussi taper
+  # des commandes dans un terminal.
+  nix develop github:alp081/ide-env
+  nix run github:alp081/ide-env#<editor> .
+  ```
+  Si vous avez cloné le repo localement, remplacez `github:alp081/ide-env` par `.` (et passez votre projet en argument : `nix run .#<editor> -- /chemin/vers/projet`). Aucune des deux commandes ne touche votre `$HOME` : tout vit dans le store Nix, vous pouvez tout casser sans conséquences.
+- [ ] Ouvrez un fichier *de votre projet réel*. Tournez autour : LSP attaché ? Hover ? Complétion ? Jump-to-def ? Diagnostics ? Linter ? Format-on-save ?
+- [ ] Notez au fil de l'eau ce que vous tentez, ce que vous modifiez dans la config, ce que vous cherchez (et où vous trouvez la réponse). Vous en aurez besoin pour la restitution.
+
+**Ressources** :
+
+- `nix flake show github:alp081/ide-env` liste tous les éditeurs disponibles.
+- Le [`README.md`](README.md) explique le rôle de chaque éditeur et les outils câblés.
+- Documentation officielle au cas par cas : [VSCode](https://code.visualstudio.com/docs), [Neovim](https://neovim.io/doc/), [Helix](https://docs.helix-editor.com/), [Zed](https://zed.dev/docs), [Emacs](https://www.gnu.org/software/emacs/manual/).
+- Si l'éditeur refuse de démarrer : votre voisin a peut-être déjà eu le même problème, demandez d'abord.
+
+**Restitution** (30 min après) : chaque binôme raconte ce qu'il a fait. Qu'est-ce que vous avez essayé ? Qu'est-ce que vous avez ajouté ou modifié dans la config ? Qu'est-ce que vous avez dû chercher, et où vous l'avez trouvé ? Comment ça tourne chez vous maintenant — vous garderiez cet éditeur, ou pas ?
+
+> Le but n'est pas de désigner un « meilleur » éditeur. C'est qu'avec **un seul outil de mise en place** (Nix), vous pouvez essayer chacun *sans engagement*, et trancher en connaissance de cause.
+
+---
+
+## Et après ?
+
+Vous avez ouvert le capot. La prochaine fois qu'un squiggle apparaît, vous saurez qui parle — LSP, linter, formatter, compilateur — et vous n'irez plus redémarrer l'éditeur au pif en croisant les doigts.
+
+En entreprise, vous ne choisirez pas toujours votre éditeur. « Ici on est sur VSCode », « ce projet vit dans IntelliJ », « moi je suis sur Helix ». Les outils sous-jacents (LSP, formatters, linters) restent les mêmes partout ; c'est l'éditeur autour qui change. Et chaque éditeur a ses petits travers : où il loge ses configs, comment il redémarre un LSP, ce qu'il fait pour vous d'office vs ce qu'il vous laisse câbler à la main. C'est la carte que vous venez de voir qui vous fera gagner du temps le matin où vous changez de poste.
 
 ---
 
@@ -507,7 +555,7 @@ Chaque éditeur est livré **avec ses LSP déjà câblés sur le bon binaire**. 
 |---------------------------------------------------------|------------------------------------------------------------------------------------|
 | Comprendre le protocole LSP en détail                   | <https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/> |
 | Voir ce que tree-sitter fait visuellement               | <https://tree-sitter.github.io/tree-sitter/playground>                             |
-| Comparer formatters JS                                  | <https://biomejs.dev/blog/biome-v1/>                                               |
+| Comparer formatters JS (prettier vs biome)              | <https://biomejs.dev/> et <https://prettier.io/>                                   |
 | Configurer DAP dans Neovim                              | <https://github.com/mfussenegger/nvim-dap>                                         |
 | Profiler un build Rust lent                             | `cargo build --timings` puis ouvrir `target/cargo-timings/cargo-timing.html` |
 | Tout réinstaller en une commande sur une nouvelle machine | `ide-env` — voir son `README.md`                                           |
