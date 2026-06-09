@@ -176,7 +176,8 @@ binary path:
 
 Plugins (all from `pkgs.vimPlugins`, no Lazy/Packer):
 
-- `nvim-treesitter.withAllGrammars` — syntax & textobjects for every language
+- `nvim-treesitter.withPlugins (p: [...])` — curated grammar set (bash, css, html, js, json, lua, markdown, nix, python, rust, toml, ts, tsx, typst, yaml, vim, vimdoc) for highlighting
+- `nvim-treesitter-textobjects` — query-driven motions (`vif`/`vaf` inner/outer function, `vic`/`vac` class) on top of the grammars
 - `nvim-lspconfig` — for the `lspconfig` API surface that some setups still expect
 - `blink-cmp` — completion engine with a Rust fuzzy matcher (fast; replaces `nvim-cmp`)
 - `conform-nvim` + `nvim-lint` — formatting and external linting (separate from LSP)
@@ -184,20 +185,25 @@ Plugins (all from `pkgs.vimPlugins`, no Lazy/Packer):
 - `telescope-nvim`, `gitsigns-nvim`, `which-key-nvim` — UX basics
 - `tokyonight-nvim` — colorscheme
 
-Formatter wiring (via `conform.nvim`): Biome for JS/TS, `rustfmt`, `typstyle`,
+Formatter wiring (via `conform.nvim`): Biome for JS/TS (incl. `.jsx`/`.tsx`), `rustfmt`, `typstyle`,
 `alejandra`, `terraform_fmt`, `ruff_format` (+ `ruff_organize_imports`) for
 Python. Format-on-save with a 2s timeout and LSP fallback. `nvim-lint` adds
-`eslint` for JS/TS and `ruff` for Python on top of LSP diagnostics.
+`biomejs` + `eslint` for JS/TS family (.js/.jsx/.ts/.tsx), `ruff` for Python,
+`statix` + `deadnix` for Nix, `tflint` for Terraform, and `ansible_lint` for
+`yaml.ansible` — all triggered on `BufEnter` / `BufWritePost` / `InsertLeave`.
 
 ### Helix — `home/editors/helix.nix`
 
 Declarative `languages.toml` equivalent. Each language gets a list of
 `language-servers` plus `auto-format = true` where a formatter is available.
 
-| Language          | Language servers                | Formatter   |
-| ----------------- | ------------------------------- | ----------- |
-| TypeScript / TSX  | vtsls + eslint (+ tailwind-ls)  | biome       |
-| Rust              | rust-analyzer (+ codelldb DAP)  | rustfmt     |
+| Language          | Language servers                          | Formatter   |
+| ----------------- | ----------------------------------------- | ----------- |
+| TypeScript        | vtsls + eslint + biome                    | biome       |
+| TSX               | vtsls + eslint + biome + tailwindcss-ls   | biome       |
+| JavaScript        | vtsls + eslint + biome                    | biome       |
+| JSX               | vtsls + eslint + biome + tailwindcss-ls   | biome       |
+| Rust              | rust-analyzer (+ codelldb DAP)            | rustfmt     |
 | Typst             | tinymist                        | typstyle    |
 | Nix               | nixd                            | alejandra   |
 | Terraform / HCL   | terraform-ls                    | terraform-ls (via `terraform fmt`) |
@@ -223,7 +229,9 @@ default `nil`.
 
 `programs.emacs` with a curated `extraPackages` set **and an opinionated
 `default.el`** that wires every dev-env LSP through eglot, format-on-save
-through apheleia, and statix/deadnix/ansible-lint/tflint through flycheck.
+through apheleia, and statix/deadnix/tflint/ansible-lint/biome through
+flycheck (the JS/TS lint path uses biome; eslint is used as a fallback
+when an `.eslintrc.*` is present and `biome.json` is not).
 Your own `~/.emacs.d/init.el` still runs first; the baked `default.el` only
 fills in technical plumbing that has to happen *somewhere* (grammar
 load-path, ts-mode remap, etc.).
@@ -440,11 +448,11 @@ and CLI tools are installed in every preset — that's the project's contract.
 
 ```sh
 # Pick one:
-home-manager switch --flake github:USER/ide-env#vscode --impure
-home-manager switch --flake github:USER/ide-env#neovim --impure
-home-manager switch --flake github:USER/ide-env#helix  --impure
-home-manager switch --flake github:USER/ide-env#zed    --impure
-home-manager switch --flake github:USER/ide-env#emacs  --impure
+home-manager switch --flake github:alp081/ide-env#vscode --impure
+home-manager switch --flake github:alp081/ide-env#neovim --impure
+home-manager switch --flake github:alp081/ide-env#helix  --impure
+home-manager switch --flake github:alp081/ide-env#zed    --impure
+home-manager switch --flake github:alp081/ide-env#emacs  --impure
 ```
 
 `--impure` is required because the preset reads `USER` / `HOME` / `NIX_SYSTEM`
@@ -458,7 +466,7 @@ single-editor presets don't cover (e.g. vscode + neovim):
 
 ```sh
 IDE_ENV_EDITORS=vscode,neovim \
-  home-manager switch --flake github:USER/ide-env#generic --impure
+  home-manager switch --flake github:alp081/ide-env#generic --impure
 ```
 
 Unknown names are silently ignored. An unset / empty `IDE_ENV_EDITORS` falls
@@ -467,7 +475,7 @@ back to the legacy behavior (all editors on — that's A3).
 ### A3) `generic` HM, all editors on
 
 ```sh
-home-manager switch --flake github:USER/ide-env#generic --impure
+home-manager switch --flake github:alp081/ide-env#generic --impure
 ```
 
 Same as the preset paths but pulls every editor. Big closure.
@@ -512,24 +520,24 @@ LSP wiring into the binary; runtime config lives under
 untouched).
 
 ```sh
-nix run github:USER/ide-env#vscode   # vscode + extensions baked, settings user-managed
-nix run github:USER/ide-env#neovim   # neovim + plugins + init.lua baked
-nix run github:USER/ide-env#helix    # helix + config.toml + languages.toml baked
-nix run github:USER/ide-env#zed      # zed + settings.json baked, extensions fetched at runtime
-nix run github:USER/ide-env#emacs    # emacs (pgtk) + package layer + ts plumbing baked
+nix run github:alp081/ide-env#vscode   # vscode + extensions + settings baked
+nix run github:alp081/ide-env#neovim   # neovim + plugins + init.lua baked
+nix run github:alp081/ide-env#helix    # helix + config.toml + languages.toml baked
+nix run github:alp081/ide-env#zed      # zed + settings.json baked, extensions fetched at runtime
+nix run github:alp081/ide-env#emacs    # emacs (pgtk) + package layer + ts plumbing baked
 ```
 
 What each standalone covers — and what it does **not**:
 
 | Editor | Baked in | Not baked (still your job) |
 |--------|----------|----------------------------|
-| `vscode` | Extension set (`vscode-with-extensions`) | `settings.json`, `keybindings.json` — point Code at `--user-data-dir` or copy from `home/shared/vscode-settings.nix` |
+| `vscode` | Extension set (`vscode-with-extensions`) + `settings.json` + `keybindings.json` seeded into `$XDG_CONFIG_HOME/ide-env-vscode/User/` on first launch (LSP paths pinned to the Nix store); launched with `--user-data-dir` so your normal `~/.config/Code/` is untouched | Personal preferences past first launch — edit the seeded `settings.json` in-place (persists across launches; delete it to re-seed) |
 | `neovim` | Plugins + the full `init.lua` (LSP wiring included) | Personal customizations — drop them in `~/.config/nvim/after/plugin/*.lua`, loaded after the baked init |
 | `helix` | `config.toml` + `languages.toml` via `XDG_CONFIG_HOME` | None — but if you want to override, set `XDG_CONFIG_HOME` yourself before invocation |
 | `zed` | `settings.json` via `XDG_CONFIG_HOME`; sets `ZED_ALLOW_EMULATED_GPU=1` and `LIBGL_DRIVERS_PATH=/run/opengl-driver/lib/dri` (when on NixOS) so headless / VM contexts work | Zed extensions (`nix`, `toml`, `typst`, `terraform`) are fetched from Zed's own registry on first launch — needs network |
 | `emacs` | Curated package layer + tree-sitter plumbing in a `default.el` loaded after `init.el` | Your `init.el` (theme, keybindings, eglot registrations, org templates). User init still wins because `--load` runs after it |
 
-You can also `nix profile install github:USER/ide-env#vscode` if you want it
+You can also `nix profile install github:alp081/ide-env#vscode` if you want it
 on your `$PATH` persistently.
 
 ### C) As a NixOS module — wired into a host
