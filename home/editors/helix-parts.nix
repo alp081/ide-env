@@ -149,7 +149,7 @@ in
         scope = "source.ts";
         file-types = [ "ts" "mts" "cts" ];
         roots = [ "package.json" "tsconfig.json" ];
-        language-servers = [ "vtsls" "eslint" ];
+        language-servers = [ "vtsls" "eslint" "biome" ];
         formatter = {
           command = "${pkgs.biome}/bin/biome";
           args = [ "format" "--stdin-file-path=a.ts" ];
@@ -161,10 +161,37 @@ in
         scope = "source.tsx";
         file-types = [ "tsx" ];
         roots = [ "package.json" "tsconfig.json" ];
-        language-servers = [ "vtsls" "eslint" "tailwindcss-ls" ];
+        language-servers = [ "vtsls" "eslint" "biome" "tailwindcss-ls" ];
         formatter = {
           command = "${pkgs.biome}/bin/biome";
           args = [ "format" "--stdin-file-path=a.tsx" ];
+        };
+        auto-format = true;
+      }
+      # Helix's built-in defaults for javascript/jsx point at
+      # `typescript-language-server`, which is not on the standalone wrapper's
+      # PATH. Override with vtsls + eslint + biome (same toolchain as ts/tsx).
+      {
+        name = "javascript";
+        scope = "source.js";
+        file-types = [ "js" "mjs" "cjs" ];
+        roots = [ "package.json" "tsconfig.json" ];
+        language-servers = [ "vtsls" "eslint" "biome" ];
+        formatter = {
+          command = "${pkgs.biome}/bin/biome";
+          args = [ "format" "--stdin-file-path=a.js" ];
+        };
+        auto-format = true;
+      }
+      {
+        name = "jsx";
+        scope = "source.jsx";
+        file-types = [ "jsx" ];
+        roots = [ "package.json" "tsconfig.json" ];
+        language-servers = [ "vtsls" "eslint" "biome" "tailwindcss-ls" ];
+        formatter = {
+          command = "${pkgs.biome}/bin/biome";
+          args = [ "format" "--stdin-file-path=a.jsx" ];
         };
         auto-format = true;
       }
