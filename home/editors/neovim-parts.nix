@@ -23,6 +23,11 @@
       vimdoc
       yaml
     ]); }
+    # Textobjects on top of nvim-treesitter — gives `vif`/`vaf` (inner/outer
+    # function), `vic`/`vac` (class), etc. Registered via `configs.setup` in
+    # initLua. Built-in vim.treesitter handles highlighting; this only adds
+    # the query-driven motions.
+    nvim-treesitter-textobjects
     nvim-lspconfig
     blink-cmp
     friendly-snippets
@@ -163,9 +168,30 @@
     -- OpenTofu projects should prefer tofu-ls, but do not enable both
     -- terraformls and tofuls for the same buffer unless you want duplicate diagnostics.
 
+    -- Tree-sitter textobjects (v2 / main-branch API).
+    -- Highlighting stays on Neovim 0.11+'s built-in vim.treesitter; this only
+    -- adds the query-driven motions (`vif` / `vaf` / `vic` / `vac`).
+    -- The textobjects.scm queries ship with the textobjects plugin itself.
+    require("nvim-treesitter-textobjects").setup({
+      select = { lookahead = true },
+    })
+    do
+      local ts_select = require("nvim-treesitter-textobjects.select")
+      local function tsmap(key, query)
+        vim.keymap.set({ "x", "o" }, key, function()
+          ts_select.select_textobject(query, "textobjects")
+        end, { desc = "ts: " .. query })
+      end
+      tsmap("af", "@function.outer")
+      tsmap("if", "@function.inner")
+      tsmap("ac", "@class.outer")
+      tsmap("ic", "@class.inner")
+    end
+
     require("conform").setup({
       formatters_by_ft = {
         javascript = { "biome" },
+        javascriptreact = { "biome" },
         typescript = { "biome" },
         typescriptreact = { "biome" },
         rust = { "rustfmt" },
@@ -221,10 +247,22 @@
       end
     end
 
+    -- nvim-lint isn't an LSP — it only runs when explicitly triggered.
+    -- Wire BufEnter / BufWritePost / InsertLeave so biomejs / eslint /
+    -- ruff / statix / tflint get refreshed when the buffer changes
+    -- meaningfully. BufReadPost is intentionally NOT used: it can fire
+    -- before FileType is set, leaving try_lint with no filetype to look
+    -- linters up by. BufEnter fires after the buffer is fully initialized
+    -- (including filetype) and re-fires when you switch back to a buffer.
+    vim.api.nvim_create_autocmd({ "BufEnter", "BufWritePost", "InsertLeave" }, {
+      callback = function() require("lint").try_lint() end,
+    })
+
     require("lint").linters_by_ft = {
       -- biome covers lint + format checks; eslint kept as secondary for
       -- projects that ship their own .eslintrc.
       javascript      = { "biomejs", "eslint" },
+      javascriptreact = { "biomejs", "eslint" },
       typescript      = { "biomejs", "eslint" },
       typescriptreact = { "biomejs", "eslint" },
       python          = { "ruff" },
